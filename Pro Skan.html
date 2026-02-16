@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pro Sənəd Skaneri və A4</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <style>
+        body {
+            background-color: #f3f4f6;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overscroll-behavior: none;
+            user-select: none;
+        }
+
+        /* A4 Vərəqinin Stili */
+        #a4-container {
+            width: 210mm;
+            height: 297mm;
+            background: white;
+            margin: 0 auto;
+            position: relative;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+            overflow: hidden;
+            transform-origin: top center;
+        }
+
+        /* Elementlərin sürüklənməsi */
+        .draggable-item {
+            position: absolute;
+            cursor: grab;
+            border: 1px dashed transparent;
+            transition: border 0.2s;
+            touch-action: none;
+            transform-origin: center center; 
+        }
+
+        .draggable-item:hover, .draggable-item.active {
+            border: 1px dashed #3b82f6;
+            z-index: 10;
+        }
+        
+        .draggable-item:active {
+            cursor: grabbing;
+        }
+
+        /* Düymələr üçün ümumi stil */
+        .item-btn {
+            position: absolute;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            display: none;
+            justify-content: center;
+            align-items: center;
+            font-size: 12px;
+            cursor: pointer;
+            z-index: 20;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+            color: white;
+        }
+
+        /* Silmə düyməsi (Sağ Yuxarı) */
+        .delete-btn {
+            top: -12px;
+            right: -12px;
+            background: #ef4444;
+        }
+
+        /* Döndərmə düyməsi (Sol Yuxarı) */
+        .rotate-btn {
+            top: -12px;
+            left: -12px;
+            background: #3b82f6;
+        }
+
+        /* Resize Handle (Sağ Aşağı) - Yeni */
+        .resize-handle {
+            position: absolute;
+            bottom: -10px;
+            right: -10px;
+            width: 20px;
+            height: 20px;
+            background: #3b82f6;
+            border: 2px solid white;
+            border-radius: 50%;
+            cursor: nwse-resize; /* Diaqonal ox */
+            z-index: 25;
+            display: none;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+        }
+
+        .draggable-item:hover .item-btn, 
+        .draggable-item.active .item-btn,
+        .draggable-item:hover .resize-handle,
+        .draggable-item.active .resize-handle {
+            display: flex;
+        }
+
+        /* Edit Canvas Container */
+        .canvas-wrapper {
+            position: relative;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+            background: #333;
+            overflow: hidden;
+            display: inline-block;
+        }
+
+        .corner-handle {
+            position: absolute;
+            width: 24px;
+            height: 24px;
+            background: rgba(59, 130, 246, 0.8);
+            border: 2px solid white;
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            cursor: move;
+            z-index: 50;
+            touch-action: none;
+        }
+        
+        #overlay-svg {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 40;
+        }
+        
+        #crop-polygon {
+            fill: rgba(59, 130, 246, 0.2);
+            stroke: #3b82f6;
+            stroke-width: 2;
+            vector-effect: non-scaling-stroke;
+        }
+
+        .filter-btn {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 4px;
+            padding: 8px;
+            border-radius: 8px;
+            border: 2px solid transparent;
+            transition: all 0.2s;
+            width: 80px;
+        }
+        .filter-btn.active {
+            border-color: #3b82f6;
+            background-color: #eff6ff;
+        }
+        .filter-preview {
+            width: 40px;
+            height: 40px;
+            border-radius: 4px;
+            background-size: cover;
+            background-position: center;
+            border: 1px solid #ddd;
+        }
+    </style>
+</head>
+<body class="h-screen flex flex-col">
+
+    <!-- Başlıq -->
+    <header class="bg-indigo-700 text-white p-4 shadow-md z-20">
+        <div class="container mx-auto flex justify-between items-center">
+            <h1 class="text-xl font-bold flex items-center gap-2">
+                <i class="fas fa-scanner"></i> Pro Skaner
+            </h1>
+            <button onclick="downloadPDF()" class="bg-green-500 hover:bg-green-600 text-white px-4 py-2 rounded shadow transition flex items-center text-sm font-semibold">
+                <i class="fas fa-file-pdf mr-2"></i> PDF Yüklə
+            </button>
+        </div>
+    </header>
+
+    <!-- Əsas Hissə -->
+    <main class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+        
+        <!-- Sol Panel -->
+        <div class="w-full lg:w-1/4 bg-white p-4 shadow-lg z-10 flex flex-col gap-4 overflow-y-auto border-r">
+            
+            <div class="bg-indigo-50 p-4 rounded-xl border border-indigo-100 text-center">
+                <div class="w-16 h-16 bg-indigo-100 rounded-full flex items-center justify-center mx-auto mb-3 text-indigo-600">
+                    <i class="fas fa-camera text-2xl"></i>
+                </div>
+                <h2 class="font-bold text-gray-800">Sənəd Əlavə Et</h2>
+                
+                <input type="file" id="imageInput" accept="image/*" class="hidden" onchange="handleImageUpload(this)">
+                
+                <button onclick="document.getElementById('imageInput').click()" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white py-3 rounded-lg shadow-sm transition flex justify-center items-center gap-2 font-medium">
+                    <i class="fas fa-plus"></i> Şəkil Seç
+                </button>
+            </div>
+
+            <div class="bg-gray-50 p-4 rounded-xl border border-gray-200 text-sm space-y-2">
+                <h3 class="font-bold text-gray-700">Təlimat:</h3>
+                <ul class="list-disc list-inside text-gray-600 space-y-1 ml-1">
+                    <li>Şəkli seçib perspektivi düzəldin.</li>
+                    <li>A4 vərəqinə düşdükdən sonra:</li>
+                    <li><i class="fas fa-expand-alt text-blue-500"></i> <strong>Böyütmək</strong> üçün sağ-aşağı küncdən dartın.</li>
+                    <li><i class="fas fa-redo text-blue-500"></i> <strong>Döndərmək</strong> üçün sol-yuxarı düyməni sıxın.</li>
+                    <li><i class="fas fa-arrows-alt text-gray-500"></i> <strong>Hərəkət</strong> üçün ortasından tutub çəkin.</li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- İş Masası -->
+        <div class="flex-1 bg-gray-200 overflow-auto p-4 flex justify-center items-start" id="workspace">
+            <div id="a4-container"></div>
+        </div>
+    </main>
+
+    <!-- Editor Modal -->
+    <div id="editorModal" class="fixed inset-0 bg-gray-900 bg-opacity-95 hidden flex-col z-50 overflow-hidden">
+        <div class="bg-gray-800 text-white p-4 flex justify-between items-center shrink-0">
+            <h3 class="font-bold text-lg" id="modalTitle">Sənədi Düzəlt</h3>
+            <div class="flex gap-3">
+                 <button onclick="resetCrop()" class="text-gray-400 hover:text-white text-sm"><i class="fas fa-sync"></i> Sıfırla</button>
+                 <button onclick="closeModal()" class="text-gray-400 hover:text-red-400"><i class="fas fa-times text-xl"></i></button>
+            </div>
+        </div>
+        <div class="flex-1 relative bg-gray-900 overflow-auto flex items-center justify-center p-4" id="modalBody">
+            <div class="canvas-wrapper relative" id="canvasWrapper">
+                <canvas id="editorCanvas"></canvas>
+                <svg id="overlay-svg"><polygon id="crop-polygon" points=""></polygon></svg>
+                <div class="corner-handle" id="tl"></div>
+                <div class="corner-handle" id="tr"></div>
+                <div class="corner-handle" id="br"></div>
+                <div class="corner-handle" id="bl"></div>
+            </div>
+        </div>
+        <div class="bg-white p-4 shrink-0 border-t">
+            <div id="cropControls" class="flex flex-col md:flex-row justify-between items-center max-w-4xl mx-auto gap-4">
+                <div class="flex gap-2">
+                    <button onclick="rotateSource(-90)" class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-4 py-2 rounded-lg font-medium text-sm flex items-center gap-2">
+                        <i class="fas fa-undo"></i> Sol
+                    </button>
+                    <button onclick="rotateSource(90)" class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-4 py-2 rounded-lg font-medium text-sm flex items-center gap-2">
+                        Sağ <i class="fas fa-redo"></i>
+                    </button>
+                </div>
+                <button onclick="applyPerspective()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-8 py-3 rounded-lg font-bold shadow-lg flex items-center gap-2 w-full md:w-auto justify-center">
+                    <i class="fas fa-crop-alt"></i> Kəs və Düzəlt
+                </button>
+            </div>
+            <div id="filterControls" class="hidden max-w-4xl mx-auto w-full">
+                <div class="flex flex-col md:flex-row justify-between items-center gap-4 w-full">
+                    <div class="flex gap-2 overflow-x-auto pb-2 md:pb-0 w-full md:w-auto justify-center">
+                        <button class="filter-btn active" onclick="applyFilter('original', this)"><div class="filter-preview bg-gray-200"></div><span class="text-xs font-semibold">Original</span></button>
+                        <button class="filter-btn" onclick="applyFilter('magic', this)"><div class="filter-preview bg-blue-100"></div><span class="text-xs font-semibold">Magic</span></button>
+                        <button class="filter-btn" onclick="applyFilter('gray', this)"><div class="filter-preview bg-gray-400"></div><span class="text-xs font-semibold">Boz</span></button>
+                        <button class="filter-btn" onclick="applyFilter('bw', this)"><div class="filter-preview bg-black"></div><span class="text-xs font-semibold">Ağ-Qara</span></button>
+                    </div>
+                    <div class="flex gap-3 w-full md:w-auto">
+                        <button onclick="resetToCrop()" class="flex-1 md:flex-none px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50"><i class="fas fa-arrow-left"></i> Geri</button>
+                        <button onclick="finishAndAddToA4()" class="flex-1 md:flex-none bg-green-600 hover:bg-green-700 text-white px-6 py-2 rounded-lg font-bold shadow"><i class="fas fa-check"></i> Əlavə et</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+    <script>
+        // --- Globals ---
+        let rawImage = new Image();
+        let canvas = document.getElementById('editorCanvas');
+        let ctx = canvas.getContext('2d');
+        let corners = [{x:0, y:0}, {x:0, y:0}, {x:0, y:0}, {x:0, y:0}];
+        let activeHandle = null;
+        let croppedImageData = null; 
+        
+        const handles = [
+            document.getElementById('tl'), document.getElementById('tr'),
+            document.getElementById('br'), document.getElementById('bl')
+        ];
+        const svgPolygon = document.getElementById('crop-polygon');
+        const modal = document.getElementById('editorModal');
+        const cropControls = document.getElementById('cropControls');
+        const filterControls = document.getElementById('filterControls');
+        const a4Container = document.getElementById('a4-container');
+
+        // --- File Handling ---
+        function handleImageUpload(input) {
+            if (input.files && input.files[0]) {
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    rawImage.onload = function() { openEditor(); }
+                    rawImage.src = e.target.result;
+                }
+                reader.readAsDataURL(input.files[0]);
+                input.value = '';
+            }
+        }
+
+        function rotateSource(degrees) {
+            if(!rawImage.src) return;
+            const tempCanvas = document.createElement('canvas');
+            const tempCtx = tempCanvas.getContext('2d');
+            if (degrees % 180 !== 0) {
+                tempCanvas.width = rawImage.height;
+                tempCanvas.height = rawImage.width;
+            } else {
+                tempCanvas.width = rawImage.width;
+                tempCanvas.height = rawImage.height;
+            }
+            tempCtx.translate(tempCanvas.width / 2, tempCanvas.height / 2);
+            tempCtx.rotate(degrees * Math.PI / 180);
+            tempCtx.drawImage(rawImage, -rawImage.width / 2, -rawImage.height / 2);
+            rawImage.onload = function() { openEditor(); }
+            rawImage.src = tempCanvas.toDataURL();
+        }
+
+        function openEditor() {
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            resetToCrop();
+            const maxWidth = window.innerWidth * 0.9;
+            const maxHeight = window.innerHeight * 0.6;
+            let w = rawImage.width, h = rawImage.height;
+            const ratio = Math.min(maxWidth / w, maxHeight / h);
+            canvas.width = w * ratio;
+            canvas.height = h * ratio;
+            ctx.drawImage(rawImage, 0, 0, canvas.width, canvas.height);
+            const pad = 20;
+            corners = [
+                {x: pad, y: pad}, {x: canvas.width - pad, y: pad},
+                {x: canvas.width - pad, y: canvas.height - pad}, {x: pad, y: canvas.height - pad}
+            ];
+            updateHandles();
+            setupDragEvents();
+        }
+
+        function closeModal() {
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function updateHandles() {
+            handles.forEach((handle, i) => {
+                handle.style.left = corners[i].x + 'px';
+                handle.style.top = corners[i].y + 'px';
+            });
+            const pointsStr = corners.map(p => `${p.x},${p.y}`).join(' ');
+            svgPolygon.setAttribute('points', pointsStr);
+        }
+
+        function setupDragEvents() {
+            const wrapper = document.getElementById('canvasWrapper');
+            const startDrag = (e, index) => { e.preventDefault(); activeHandle = index; };
+            const moveDrag = (e) => {
+                if (activeHandle === null) return;
+                e.preventDefault();
+                const rect = wrapper.getBoundingClientRect();
+                const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+                const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+                let x = Math.max(0, Math.min(canvas.width, clientX - rect.left));
+                let y = Math.max(0, Math.min(canvas.height, clientY - rect.top));
+                corners[activeHandle] = {x, y};
+                updateHandles();
+            };
+            const endDrag = () => { activeHandle = null; };
+            handles.forEach((h, i) => {
+                h.onmousedown = (e) => startDrag(e, i);
+                h.ontouchstart = (e) => startDrag(e, i);
+            });
+            window.onmousemove = moveDrag; window.ontouchmove = moveDrag;
+            window.onmouseup = endDrag; window.ontouchend = endDrag;
+        }
+
+        // --- Perspective & Filters ---
+        function applyPerspective() {
+            const widthTop = Math.hypot(corners[1].x - corners[0].x, corners[1].y - corners[0].y);
+            const widthBottom = Math.hypot(corners[2].x - corners[3].x, corners[2].y - corners[3].y);
+            const maxWidth = Math.max(widthTop, widthBottom);
+            const heightLeft = Math.hypot(corners[3].x - corners[0].x, corners[3].y - corners[0].y);
+            const heightRight = Math.hypot(corners[2].x - corners[1].x, corners[2].y - corners[1].y);
+            const maxHeight = Math.max(heightLeft, heightRight);
+            const scaleX = rawImage.width / canvas.width;
+            const scaleY = rawImage.height / canvas.height;
+            const srcPoints = corners.map(p => ({x: p.x * scaleX, y: p.y * scaleY}));
+
+            const warpedCanvas = document.createElement('canvas');
+            warpedCanvas.width = maxWidth * scaleX; 
+            warpedCanvas.height = maxHeight * scaleY;
+            const warpedCtx = warpedCanvas.getContext('2d');
+            const imageData = warpPerspective(rawImage, srcPoints, warpedCanvas.width, warpedCanvas.height);
+            warpedCtx.putImageData(imageData, 0, 0);
+
+            canvas.width = warpedCanvas.width;
+            canvas.height = warpedCanvas.height;
+            const container = document.getElementById('modalBody');
+            const ratio = Math.min(container.clientWidth / canvas.width, container.clientHeight / canvas.height) * 0.9;
+            canvas.style.width = (canvas.width * ratio) + 'px';
+            canvas.style.height = (canvas.height * ratio) + 'px';
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(warpedCanvas, 0, 0);
+            croppedImageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            switchToFilterMode();
+        }
+
+        function warpPerspective(sourceImage, srcCorners, w, h) {
+            const tempC = document.createElement('canvas');
+            tempC.width = sourceImage.width;
+            tempC.height = sourceImage.height;
+            const tempCtx = tempC.getContext('2d');
+            tempCtx.drawImage(sourceImage, 0, 0);
+            const srcData = tempCtx.getImageData(0, 0, tempC.width, tempC.height);
+            const dstData = tempCtx.createImageData(w, h);
+            const H = getHomographyMatrix(w, h, srcCorners);
+            const d = dstData.data, s = srcData.data, sw = srcData.width, sh = srcData.height;
+
+            for (let y = 0; y < h; y++) {
+                for (let x = 0; x < w; x++) {
+                    const div = H[6]*x + H[7]*y + 1;
+                    const srcX = (H[0]*x + H[1]*y + H[2]) / div;
+                    const srcY = (H[3]*x + H[4]*y + H[5]) / div;
+                    if (srcX >= 0 && srcX < sw - 1 && srcY >= 0 && srcY < sh - 1) {
+                        const x0 = Math.floor(srcX), y0 = Math.floor(srcY);
+                        const dx = srcX - x0, dy = srcY - y0;
+                        const i00 = (y0*sw+x0)*4, i10 = (y0*sw+x0+1)*4, i01 = ((y0+1)*sw+x0)*4, i11 = ((y0+1)*sw+x0+1)*4;
+                        const idx = (y*w+x)*4;
+                        for (let k = 0; k < 3; k++) {
+                            const top = s[i00+k]*(1-dx) + s[i10+k]*dx;
+                            const bottom = s[i01+k]*(1-dx) + s[i11+k]*dx;
+                            d[idx+k] = top*(1-dy) + bottom*dy;
+                        }
+                        d[idx+3] = 255;
+                    }
+                }
+            }
+            return dstData;
+        }
+
+        function getHomographyMatrix(w, h, src) {
+            const system = [];
+            const solutions = [];
+            const pts = [[0,0], [w,0], [w,h], [0,h]];
+            for(let i=0; i<4; i++) {
+                const x = pts[i][0], y = pts[i][1], u = src[i].x, v = src[i].y;
+                system.push([x, y, 1, 0, 0, 0, -x*u, -y*u]);
+                system.push([0, 0, 0, x, y, 1, -x*v, -y*v]);
+                solutions.push(u); solutions.push(v);
+            }
+            // Gaussian elimination (simplified inlined)
+            const A = system, B = solutions, n = 8;
+            for (let i = 0; i < n; i++) {
+                let maxEl = Math.abs(A[i][i]), maxRow = i;
+                for (let k = i + 1; k < n; k++) if (Math.abs(A[k][i]) > maxEl) { maxEl = Math.abs(A[k][i]); maxRow = k; }
+                for (let k = i; k < n; k++) { let tmp = A[maxRow][k]; A[maxRow][k] = A[i][k]; A[i][k] = tmp; }
+                let tmp = B[maxRow]; B[maxRow] = B[i]; B[i] = tmp;
+                for (let k = i + 1; k < n; k++) {
+                    let c = -A[k][i] / A[i][i];
+                    for (let j = i; j < n; j++) if(i!==j) A[k][j] += c * A[i][j]; else A[k][j] = 0;
+                    B[k] += c * B[i];
+                }
+            }
+            const x = new Array(n);
+            for (let i = n - 1; i > -1; i--) {
+                let sum = 0;
+                for (let j = i + 1; j < n; j++) sum += A[i][j] * x[j];
+                x[i] = (B[i] - sum) / A[i][i];
+            }
+            return [x[0],x[1],x[2],x[3],x[4],x[5],x[6],x[7]];
+        }
+
+        function switchToFilterMode() {
+            cropControls.classList.add('hidden');
+            filterControls.classList.remove('hidden');
+            filterControls.classList.add('flex');
+            handles.forEach(h => h.style.display = 'none');
+            svgPolygon.style.display = 'none';
+        }
+
+        function resetToCrop() {
+            cropControls.classList.remove('hidden');
+            filterControls.classList.add('hidden');
+            filterControls.classList.remove('flex');
+            handles.forEach(h => h.style.display = 'block');
+            svgPolygon.style.display = 'block';
+            const maxWidth = window.innerWidth * 0.9;
+            const maxHeight = window.innerHeight * 0.6;
+            const ratio = Math.min(maxWidth / rawImage.width, maxHeight / rawImage.height);
+            canvas.width = rawImage.width * ratio;
+            canvas.height = rawImage.height * ratio;
+            canvas.style.width = ''; canvas.style.height = '';
+            ctx.drawImage(rawImage, 0, 0, canvas.width, canvas.height);
+            updateHandles();
+        }
+
+        function resetCrop() {
+            if (!filterControls.classList.contains('hidden')) resetToCrop();
+            else {
+                const pad = 20;
+                corners = [{x:pad,y:pad}, {x:canvas.width-pad,y:pad}, {x:canvas.width-pad,y:canvas.height-pad}, {x:pad,y:canvas.height-pad}];
+                updateHandles();
+            }
+        }
+
+        function applyFilter(type, btn) {
+            document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+            if(btn) btn.classList.add('active');
+            ctx.putImageData(croppedImageData, 0, 0);
+            if (type === 'original') return;
+            const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            const data = imageData.data;
+            for (let i = 0; i < data.length; i += 4) {
+                const r = data[i], g = data[i + 1], b = data[i + 2];
+                if (type === 'gray' || type === 'bw') {
+                    let gray = 0.299 * r + 0.587 * g + 0.114 * b;
+                    if (type === 'bw') {
+                        gray = gray > 140 ? 255 : (gray < 80 ? 0 : gray);
+                        gray = (gray - 128) * 1.5 + 128; 
+                        gray = Math.min(255, Math.max(0, gray));
+                    }
+                    data[i] = gray; data[i + 1] = gray; data[i + 2] = gray;
+                } else if (type === 'magic') {
+                    data[i] = Math.min(255, r * 1.1 + 10);
+                    data[i+1] = Math.min(255, g * 1.1 + 10);
+                    data[i+2] = Math.min(255, b * 1.1 + 10);
+                }
+            }
+            ctx.putImageData(imageData, 0, 0);
+        }
+
+        // --- A4 Placement & Interaction ---
+        function finishAndAddToA4() {
+            const finalDataUrl = canvas.toDataURL('image/jpeg', 0.9);
+            createDraggableImage(finalDataUrl, canvas.width, canvas.height);
+            closeModal();
+        }
+
+        function createDraggableImage(src, originalWidth, originalHeight) {
+            const div = document.createElement('div');
+            div.classList.add('draggable-item');
+            div.dataset.rotation = 0;
+            
+            let displayWidth = 350;
+            let aspectRatio = originalWidth / originalHeight;
+            let displayHeight = displayWidth / aspectRatio;
+
+            div.style.width = displayWidth + 'px';
+            div.style.height = displayHeight + 'px';
+            div.style.left = '20px'; div.style.top = '20px';
+
+            const img = document.createElement('img');
+            img.src = src;
+            img.style.width = '100%'; img.style.height = '100%';
+            img.style.pointerEvents = 'none'; img.style.display = 'block';
+
+            // Delete Button
+            const deleteBtn = document.createElement('div');
+            deleteBtn.className = 'item-btn delete-btn';
+            deleteBtn.innerHTML = '<i class="fas fa-times"></i>';
+            deleteBtn.onclick = (e) => { e.stopPropagation(); div.remove(); };
+
+            // Rotate Button
+            const rotateBtn = document.createElement('div');
+            rotateBtn.className = 'item-btn rotate-btn';
+            rotateBtn.innerHTML = '<i class="fas fa-redo"></i>';
+            rotateBtn.onclick = (e) => {
+                e.stopPropagation();
+                let rot = (parseInt(div.dataset.rotation) || 0) + 90;
+                div.dataset.rotation = rot % 360;
+                div.style.transform = `rotate(${div.dataset.rotation}deg)`;
+            };
+
+            // Resize Handle
+            const resizeHandle = document.createElement('div');
+            resizeHandle.className = 'resize-handle';
+            
+            div.appendChild(img);
+            div.appendChild(deleteBtn);
+            div.appendChild(rotateBtn);
+            div.appendChild(resizeHandle);
+            a4Container.appendChild(div);
+
+            makeElementDraggable(div);
+            makeElementResizable(div);
+        }
+
+        function makeElementDraggable(elmnt) {
+            let pos1 = 0, pos2 = 0, pos3 = 0, pos4 = 0;
+            elmnt.onmousedown = dragMouseDown;
+            elmnt.ontouchstart = dragMouseDown;
+
+            function dragMouseDown(e) {
+                if(e.target.classList.contains('item-btn') || e.target.classList.contains('resize-handle')) return;
+                e.preventDefault();
+                document.querySelectorAll('.draggable-item').forEach(el => el.classList.remove('active'));
+                elmnt.classList.add('active');
+                const clientX = e.clientX || e.touches[0].clientX;
+                const clientY = e.clientY || e.touches[0].clientY;
+                pos3 = clientX; pos4 = clientY;
+                document.onmouseup = closeDragElement; document.onmousemove = elementDrag;
+                document.ontouchend = closeDragElement; document.ontouchmove = elementDrag;
+            }
+
+            function elementDrag(e) {
+                e.preventDefault();
+                const clientX = e.clientX || (e.touches ? e.touches[0].clientX : 0);
+                const clientY = e.clientY || (e.touches ? e.touches[0].clientY : 0);
+                pos1 = pos3 - clientX; pos2 = pos4 - clientY;
+                pos3 = clientX; pos4 = clientY;
+                
+                // Get scale of A4 container to move correctly
+                const style = window.getComputedStyle(a4Container);
+                const matrix = new WebKitCSSMatrix(style.transform);
+                const scale = matrix.a;
+
+                elmnt.style.top = (elmnt.offsetTop - pos2 / scale) + "px";
+                elmnt.style.left = (elmnt.offsetLeft - pos1 / scale) + "px";
+            }
+            function closeDragElement() {
+                document.onmouseup = null; document.onmousemove = null;
+                document.ontouchend = null; document.ontouchmove = null;
+            }
+        }
+
+        function makeElementResizable(elmnt) {
+            const handle = elmnt.querySelector('.resize-handle');
+            handle.onmousedown = initResize;
+            handle.ontouchstart = initResize;
+
+            function initResize(e) {
+                e.stopPropagation(); e.preventDefault();
+                const clientX = e.clientX || e.touches[0].clientX;
+                const clientY = e.clientY || e.touches[0].clientY;
+                
+                // Calculate initial distance from center
+                const rect = elmnt.getBoundingClientRect();
+                const centerX = rect.left + rect.width / 2;
+                const centerY = rect.top + rect.height / 2;
+                const startDist = Math.hypot(clientX - centerX, clientY - centerY);
+                const startWidth = parseFloat(elmnt.style.width);
+                const startHeight = parseFloat(elmnt.style.height);
+
+                const doResize = (ev) => {
+                    ev.preventDefault();
+                    const curX = ev.clientX || (ev.touches ? ev.touches[0].clientX : 0);
+                    const curY = ev.clientY || (ev.touches ? ev.touches[0].clientY : 0);
+                    const curDist = Math.hypot(curX - centerX, curY - centerY);
+                    
+                    // Scale based on distance ratio (works even when rotated)
+                    const scaleFactor = curDist / startDist;
+                    elmnt.style.width = (startWidth * scaleFactor) + 'px';
+                    elmnt.style.height = (startHeight * scaleFactor) + 'px';
+                };
+
+                const stopResize = () => {
+                    document.removeEventListener('mousemove', doResize);
+                    document.removeEventListener('mouseup', stopResize);
+                    document.removeEventListener('touchmove', doResize);
+                    document.removeEventListener('touchend', stopResize);
+                };
+
+                document.addEventListener('mousemove', doResize);
+                document.addEventListener('mouseup', stopResize);
+                document.addEventListener('touchmove', doResize);
+                document.addEventListener('touchend', stopResize);
+            }
+        }
+
+        // --- Utilities ---
+        function scaleA4() {
+            const workspace = document.getElementById('workspace');
+            const a4 = document.getElementById('a4-container');
+            if(!workspace || !a4) return;
+            const padding = 40;
+            const availableWidth = workspace.clientWidth - padding;
+            const a4Width = a4.offsetWidth; 
+            if (availableWidth < a4Width) {
+                const scale = availableWidth / a4Width;
+                a4.style.transform = `scale(${scale})`;
+                a4.style.marginTop = '10px';
+            } else {
+                a4.style.transform = 'scale(1)';
+            }
+        }
+        window.addEventListener('resize', scaleA4);
+        window.addEventListener('load', scaleA4);
+
+        async function downloadPDF() {
+            document.querySelectorAll('.draggable-item').forEach(el => el.classList.remove('active'));
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+            const btn = document.querySelector('button[onclick="downloadPDF()"]');
+            const originalText = btn.innerHTML;
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Gözləyin...';
+            btn.disabled = true;
+            try {
+                const canvas = await html2canvas(a4Container, { scale: 2, useCORS: true, backgroundColor: '#ffffff' });
+                const imgData = canvas.toDataURL('image/jpeg', 0.95);
+                doc.addImage(imgData, 'JPEG', 0, 0, 210, 297);
+                doc.save('skan_edilmis_sened.pdf');
+            } catch (err) { alert('Xəta baş verdi.'); } 
+            finally { btn.innerHTML = originalText; btn.disabled = false; }
+        }
+    </script>
+</body>
+</html>
